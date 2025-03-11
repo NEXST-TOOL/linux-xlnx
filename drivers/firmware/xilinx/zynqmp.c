@@ -12,6 +12,7 @@
  */
 
 #include <linux/arm-smccc.h>
+#include <linux/bitfield.h>
 #include <linux/compiler.h>
 #include <linux/device.h>
 #include <linux/dma-mapping.h>
@@ -220,11 +221,12 @@ static noinline int do_fw_call_hvc(u32 *ret_payload, u32 num_args, ...)
 }
 #else
 static noinline int do_sbi_call(u64 pm_api_id, u64 arg0, u64 arg1, 
-		u64 arg2, u64 arg3, u32 *ret_payload)
+		u64 arg2, u64 arg3, u64 arg4, u64 arg5, u64 arg6, u64 arg7, u32 *ret_payload)
 {
 	struct sbiret ret;
 
-	ret = sbi_ecall(SERVE_EXT_PM, pm_api_id, arg0, arg1, arg2, arg3, 0, 0);
+	// TODO: sbi_ecall only support 6 args
+	ret = sbi_ecall(SERVE_EXT_PM, pm_api_id, arg0, arg1, arg2, arg3, arg4, arg5);
 
 	if (ret_payload) {
 		ret_payload[0] = lower_32_bits(ret.error);
@@ -441,9 +443,32 @@ int zynqmp_pm_invoke_fw_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 	return do_fw_call(ret_payload, 8, smc_arg[0], smc_arg[1], smc_arg[2], smc_arg[3],
 			  smc_arg[4], smc_arg[5], smc_arg[6], smc_arg[7]);
 #else
-	// return do_sbi_call(pm_api_id, arg0, arg1, arg2, arg3, ret_payload);
-	// TODO: do_sbi_call
-	return -ENOTSUPP;
+	u64 smc_arg[SMC_ARG_CNT_64];
+	int i;
+	va_list arg_list;
+	u32 args[SMC_ARG_CNT_32] = {0};
+	u32 module_id;
+
+	if (num_args > SMC_ARG_CNT_32)
+		return -EINVAL;
+
+	va_start(arg_list, num_args);
+
+	va_end(arg_list);
+
+	module_id = FIELD_GET(PLM_MODULE_ID_MASK, pm_api_id);
+
+	if (module_id == 0)
+		module_id = XPM_MODULE_ID;
+
+	smc_arg[0] = PM_SIP_SVC | PASS_THROUGH_FW_CMD_ID;
+	smc_arg[1] = ((u64)args[0] << 32U) | FIELD_PREP(PLM_MODULE_ID_MASK, module_id) |
+		      (pm_api_id & API_ID_MASK);
+	for (i = 1; i < (SMC_ARG_CNT_64 - 1); i++)
+		smc_arg[i + 1] = ((u64)args[(i * 2)] << 32U) | args[(i * 2) - 1];
+
+	return do_sbi_call(pm_api_id, smc_arg[0], smc_arg[1], smc_arg[2], smc_arg[3],
+			  smc_arg[4], smc_arg[5], smc_arg[6], smc_arg[7], ret_payload);
 #endif
 }
 
@@ -471,11 +496,11 @@ int zynqmp_pm_invoke_fw_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
  */
 int zynqmp_pm_invoke_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 {
+#ifdef CONFIG_ARCH_ZYNQMP
 	/*
 	 * Added SIP service call Function Identifier
 	 * Make sure to stay in x0 register
 	 */
-#ifdef CONFIG_ARCH_ZYNQMP
 	u64 smc_arg[8];
 	int ret, i;
 	va_list arg_list;
@@ -503,9 +528,27 @@ int zynqmp_pm_invoke_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 	return do_fw_call(ret_payload, 8, smc_arg[0], smc_arg[1], smc_arg[2], smc_arg[3],
 			  smc_arg[4], smc_arg[5], smc_arg[6], smc_arg[7]);
 #else
-	// return do_sbi_call(pm_api_id, arg0, arg1, arg2, arg3, ret_payload);
-	// TODO: do_sbi_call
-	return -ENOTSUPP;
+	u64 smc_arg[8];
+	int i;
+	va_list arg_list;
+	u32 args[14] = {0};
+
+	if (num_args > 14)
+		return -EINVAL;
+
+	va_start(arg_list, num_args);
+
+	for (i = 0; i < num_args; i++)
+		args[i] = va_arg(arg_list, u32);
+
+	va_end(arg_list);
+
+	smc_arg[0] = PM_SIP_SVC | pm_api_id;
+	for (i = 0; i < 7; i++)
+		smc_arg[i + 1] = ((u64)args[(i * 2) + 1] << 32) | args[i * 2];
+
+	return do_sbi_call(pm_api_id, smc_arg[0], smc_arg[1], smc_arg[2], smc_arg[3],
+			  smc_arg[4], smc_arg[5], smc_arg[6], smc_arg[7], ret_payload);
 #endif
 }
 
