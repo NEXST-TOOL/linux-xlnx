@@ -775,6 +775,11 @@ static void macb_mac_link_up(struct phylink_config *config,
 		gem_writel(bp, HS_MAC_CONFIG, GEM_BFINS(HS_MAC_SPEED, HS_SPEED_10000M,
 							gem_readl(bp, HS_MAC_CONFIG)));
 
+	if ((bp->phy_interface == PHY_INTERFACE_MODE_SGMII) &&
+	    (bp->caps & MACB_CAPS_PCS))
+		gem_writel(bp, PCSCNTRL,
+			   gem_readl(bp, PCSCNTRL) & ~GEM_BIT(PCSAUTONEG));
+
 	spin_unlock_irqrestore(&bp->lock, flags);
 
 	if (!(bp->caps & MACB_CAPS_MACB_IS_EMAC))
@@ -4217,6 +4222,11 @@ static int macb_init(struct platform_device *pdev)
 		val |= GEM_BIT(SGMIIEN) | GEM_BIT(PCSSEL);
 	macb_writel(bp, NCFGR, val);
 
+	if ((bp->phy_interface == PHY_INTERFACE_MODE_SGMII) &&
+	    (bp->caps & MACB_CAPS_PCS))
+		gem_writel(bp, PCSCNTRL,
+			   gem_readl(bp, PCSCNTRL) & ~GEM_BIT(PCSAUTONEG));
+
 	return 0;
 }
 
@@ -4729,6 +4739,7 @@ static int init_reset_optional(struct platform_device *pdev)
 			return dev_err_probe(&pdev->dev, ret,
 					     "failed to init SGMII PHY\n");
 
+#ifdef CONFIG_ARCH_ZYNQMP
 		ret = zynqmp_pm_is_function_supported(PM_IOCTL, IOCTL_SET_GEM_CONFIG);
 		if (!ret) {
 			u32 pm_info[2];
@@ -4743,11 +4754,11 @@ static int init_reset_optional(struct platform_device *pdev)
 			if (ret)
 				goto err_out_phy_exit;
 
-			ret = zynqmp_pm_set_gem_config(pm_info[1], GEM_CONFIG_SGMII_MODE, 1);
-			if (ret)
-				goto err_out_phy_exit;
+		ret = zynqmp_pm_set_gem_config(pm_info[1], GEM_CONFIG_SGMII_MODE, 1);
+		if (ret)
+			goto err_out_phy_exit;
 		}
-
+#endif
 	}
 
 	/* Fully reset controller at hardware level if mapped in device tree */

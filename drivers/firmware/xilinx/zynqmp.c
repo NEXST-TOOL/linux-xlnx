@@ -33,6 +33,11 @@
 /* Max HashMap Order for PM API feature check (1<<7 = 128) */
 #define PM_API_FEATURE_CHECK_MAX_ORDER  7
 
+#ifdef CONFIG_ICT_SERVE
+#include <asm/sbi.h>
+#define SERVE_EXT_PM  0x09000000
+#endif
+
 /* CRL registers and bitfields */
 #define CRL_APB_BASE			0xFF5E0000U
 /* BOOT_PIN_CTRL- Used to control the mode pins after boot */
@@ -118,6 +123,7 @@ static int zynqmp_pm_ret_code(u32 ret_status)
 	}
 }
 
+#ifdef CONFIG_ARCH_ZYNQMP
 static noinline int do_fw_call_fail(u32 *ret_payload, u32 num_args, ...)
 {
 	return -ENODEV;
@@ -212,7 +218,26 @@ static noinline int do_fw_call_hvc(u32 *ret_payload, u32 num_args, ...)
 
 	return zynqmp_pm_ret_code((enum pm_ret_status)res.a0);
 }
+#else
+static noinline int do_sbi_call(u64 pm_api_id, u64 arg0, u64 arg1, 
+		u64 arg2, u64 arg3, u32 *ret_payload)
+{
+	struct sbiret ret;
 
+	ret = sbi_ecall(SERVE_EXT_PM, pm_api_id, arg0, arg1, arg2, arg3, 0, 0);
+
+	if (ret_payload) {
+		ret_payload[0] = lower_32_bits(ret.error);
+		ret_payload[1] = upper_32_bits(ret.error);
+		ret_payload[2] = lower_32_bits(ret.value);
+		ret_payload[3] = upper_32_bits(ret.value);
+	}
+
+	return zynqmp_pm_ret_code((enum pm_ret_status)ret.error);
+}
+#endif
+
+#ifdef CONFIG_ARCH_ZYNQMP
 static int __do_feature_check_call(const u32 api_id, u32 *ret_payload)
 {
 	int ret;
@@ -350,6 +375,7 @@ int zynqmp_pm_is_function_supported(const u32 api_id, const u32 id)
 	return 0;
 }
 EXPORT_SYMBOL_GPL(zynqmp_pm_is_function_supported);
+#endif
 
 /**
  * zynqmp_pm_invoke_fw_fn() - Invoke the system-level platform management layer
@@ -375,6 +401,7 @@ EXPORT_SYMBOL_GPL(zynqmp_pm_is_function_supported);
  */
 int zynqmp_pm_invoke_fw_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 {
+#ifdef CONFIG_ARCH_ZYNQMP
 	/*
 	 * Added SIP service call Function Identifier
 	 * Make sure to stay in x0 register
@@ -413,6 +440,11 @@ int zynqmp_pm_invoke_fw_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 
 	return do_fw_call(ret_payload, 8, smc_arg[0], smc_arg[1], smc_arg[2], smc_arg[3],
 			  smc_arg[4], smc_arg[5], smc_arg[6], smc_arg[7]);
+#else
+	// return do_sbi_call(pm_api_id, arg0, arg1, arg2, arg3, ret_payload);
+	// TODO: do_sbi_call
+	return -ENOTSUPP;
+#endif
 }
 
 /**
@@ -443,6 +475,7 @@ int zynqmp_pm_invoke_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 	 * Added SIP service call Function Identifier
 	 * Make sure to stay in x0 register
 	 */
+#ifdef CONFIG_ARCH_ZYNQMP
 	u64 smc_arg[8];
 	int ret, i;
 	va_list arg_list;
@@ -469,6 +502,11 @@ int zynqmp_pm_invoke_fn(u32 pm_api_id, u32 *ret_payload, u32 num_args, ...)
 
 	return do_fw_call(ret_payload, 8, smc_arg[0], smc_arg[1], smc_arg[2], smc_arg[3],
 			  smc_arg[4], smc_arg[5], smc_arg[6], smc_arg[7]);
+#else
+	// return do_sbi_call(pm_api_id, arg0, arg1, arg2, arg3, ret_payload);
+	// TODO: do_sbi_call
+	return -ENOTSUPP;
+#endif
 }
 
 static u32 pm_api_version;
@@ -538,6 +576,7 @@ int zynqmp_pm_get_chipid(u32 *idcode, u32 *version)
 }
 EXPORT_SYMBOL_GPL(zynqmp_pm_get_chipid);
 
+#ifdef CONFIG_ARCH_ZYNQMP
 /**
  * zynqmp_pm_get_family_info() - Get family info of platform
  * @family:	Returned family code value
@@ -692,6 +731,7 @@ static int get_set_conduit_method(struct device_node *np)
 
 	return 0;
 }
+#endif
 
 /**
  * zynqmp_pm_query_data() - Get query data from firmware
@@ -3217,6 +3257,7 @@ static int zynqmp_firmware_probe(struct platform_device *pdev)
 	struct zynqmp_devinfo *devinfo;
 	int ret;
 
+#ifdef CONFIG_ARCH_ZYNQMP
 	ret = get_set_conduit_method(dev->of_node);
 	if (ret)
 		return ret;
@@ -3229,6 +3270,7 @@ static int zynqmp_firmware_probe(struct platform_device *pdev)
 	ret = do_feature_check_call(PM_FEATURE_CHECK);
 	if (ret >= 0 && ((ret & FIRMWARE_VERSION_MASK) >= PM_API_VERSION_1))
 		feature_check_enabled = true;
+#endif
 
 	devinfo = devm_kzalloc(dev, sizeof(*devinfo), GFP_KERNEL);
 	if (!devinfo)
@@ -3253,6 +3295,7 @@ static int zynqmp_firmware_probe(struct platform_device *pdev)
 	pr_info("%s Platform Management API v%d.%d\n", __func__,
 		pm_api_version >> 16, pm_api_version & 0xFFFF);
 
+#ifdef CONFIG_ARCH_ZYNQMP
 	/* Get the Family code and sub family code of platform */
 	ret = zynqmp_pm_get_family_info(&pm_family_code, &pm_sub_family_code);
 	if (ret < 0)
@@ -3271,6 +3314,7 @@ static int zynqmp_firmware_probe(struct platform_device *pdev)
 
 	pr_info("%s Trustzone version v%d.%d\n", __func__,
 		pm_tz_version >> 16, pm_tz_version & 0xFFFF);
+#endif
 
 	ret = mfd_add_devices(&pdev->dev, PLATFORM_DEVID_NONE, firmware_devs,
 			      ARRAY_SIZE(firmware_devs), NULL, 0, NULL);
