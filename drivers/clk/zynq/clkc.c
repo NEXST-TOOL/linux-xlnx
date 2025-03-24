@@ -213,7 +213,7 @@ err:
 }
 
 #if defined(CONFIG_ICT_SERVE)
-static int zynq_clk_setup(struct device_node *np)
+static int __init zynq_clk_setup(struct device_node *np)
 #else
 static void __init zynq_clk_setup(struct device_node *np)
 #endif
@@ -626,7 +626,7 @@ np_err:
 	BUG();
 }
 #else
-static int zynq_clock_probe(struct platform_device *pdev)
+static int __init zynq_clock_probe(struct platform_device *pdev)
 {
 	int ret;
 	struct device *dev = &pdev->dev;
