@@ -326,7 +326,7 @@ config PCIE_XILINX
 
 config PCIE_XILINX_DMA_PL
 	bool "Xilinx DMA PL PCIe host bridge support"
-	depends on ARCH_ZYNQMP || COMPILE_TEST
+	depends on ARCH_ZYNQMP || RISCV || COMPILE_TEST
 	depends on PCI_MSI
 	select PCI_HOST_COMMON
 	help
